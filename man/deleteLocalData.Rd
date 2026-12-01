@@ -14,6 +14,9 @@ should be deleted. If TRUE, the local sqlite database file is deleted. If FALSE,
 corresponding to the datatype of the \code{myBgeeObject} object will be deleted from the local
 sqlite database.}
 }
+\value{
+No return value.
+}
 \description{
 This function delete data present in the local database. It can delete data
 rather from one datatype or all datatypes of one species.
@@ -21,7 +24,7 @@ rather from one datatype or all datatypes of one species.
 \examples{
 {
   bgee <- Bgee$new(species = "Mus_musculus", dataType = "rna_seq")
-  data <- getData(bgee, experimentId = "SRP007359")
+  data <- getSampleProcessedData(bgee, experimentId = "SRP007359")
   deleteLocalData(bgee, allDataTypes = TRUE)
 }
 

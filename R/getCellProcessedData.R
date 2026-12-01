@@ -12,13 +12,16 @@
 #' 
 #' @param package Name of the R package used to load the H5AD cell data. It can either be \"anndata\"
 #' or \"zellkonverter\". If zellkonverter is used then its default reader (R) is used.
-#' 
+#'
+#' @return The processed gene count matrix of the experiment. It is a `SingleCellExperiment`
+#' object if `package` is \"zellkonverter\", or an `AnnData` object if `package` is \"anndata\".
+#'
 #' @author Julien Wollbrett
 #'
 #' @examples{
-#' \dontrun{
-#'   bgee <- Bgee$new(species = "Gallus_gallus", dataType = "sc_droplet_based")
-#'   cellProcessedData <- getCellProcessedData(bgee, experimentId = "ERP132576")
+#' \donttest{
+#'   bgee <- Bgee$new(species = "Homo_sapiens", dataType = "sc_full_length")
+#'   cellProcessedData <- getCellProcessedData(bgee, experimentId = "SRP050499")
 #' }
 #' }
 #'
@@ -26,6 +29,9 @@
 #' @export
 #' 
 getCellProcessedData <- function(myBgeeObject, experimentId, package = "zellkonverter") {
+  if (length(package) != 1 || ! package %in% c("anndata", "zellkonverter")) {
+    stop("the R package used to load H5AD cell data should either be anndata or zellkonverter.")
+  }
   destFile <- downloadCellProcessedFile(myBgeeObject = myBgeeObject, experimentId = experimentId)
   error_message <- NULL
   experimentH5ad <- NULL
@@ -34,7 +40,6 @@ getCellProcessedData <- function(myBgeeObject, experimentId, package = "zellkonv
   } else if (package == "anndata") {
     tryCatch( { experimentH5ad <- read_h5ad(filename = destFile) },
       error = function(e) {error_message <<- e})
-    experimentH5ad <- read_h5ad(filename = destFile)
   }
   if (! is.null(error_message)) {
     stop("an error occured : ", error_message)
@@ -54,10 +59,7 @@ downloadCellProcessedFile <- function(myBgeeObject, experimentId) {
   if (length(experimentId) != 1) {
     stop("One experimentId has to be provided.")
   }
-  if(length(package) != 1 | ! package %in% c("anndata", "zellkonverter")) {
-    stop("the R package used to load H5AD cell data should either be anndata or zellkonverter.")
-  }
-  if (length(myBgeeObject$dataType) != 1 | ! myBgeeObject$dataType %in% c("sc_droplet_based", "sc_full_length")) {
+  if (length(myBgeeObject$dataType) != 1 || ! myBgeeObject$dataType %in% c("sc_droplet_based", "sc_full_length")) {
     stop("Cell raw data are only available for single cell data. Please choose \"sc_droplet_based\" or \"sc_full_length\"",
          " as a datatpe of the Bgee object to be able to download such data")
   }

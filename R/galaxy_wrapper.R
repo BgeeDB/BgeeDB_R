@@ -13,6 +13,12 @@
 #' }
 #' @param experimentAnnotationPath path to the file containing experiment annotation
 #' @param sampleAnnotationPath path to the file containing sample annotation
+#' @return No return value.
+#' @examples{
+#'   getAnnotation_galaxy(species = "Mus_musculus", dataType = "rna_seq",
+#'                        experimentAnnotationPath = tempfile(fileext = ".tsv"),
+#'                        sampleAnnotationPath = tempfile(fileext = ".tsv"))
+#' }
 #' @export
 
 getAnnotation_galaxy <- function(species = NULL, dataType = character(0),
@@ -74,6 +80,12 @@ getAnnotation_galaxy <- function(species = NULL, dataType = character(0),
 #' @param withDescendantCellTypes Allows to filter on the selected cellTypeId and all its descendants.
 #' This functionality is available for Bgee 15.0 release and after
 #' @param sampleProcessedOutputFile path to the file containing sample processed data.
+#' @return No return value.
+#' @examples{
+#'   getSampleProcessedData_galaxy(species = "Mus_musculus", dataType = "rna_seq",
+#'                                 experimentId = "GSE43721",
+#'                                 sampleProcessedOutputFile = tempfile(fileext = ".tsv"))
+#' }
 #' @export
 
 getSampleProcessedData_galaxy <- 
@@ -100,6 +112,9 @@ getSampleProcessedData_galaxy <-
 #' @title Run a GO-like enrichment of anatomical terms, mapped to genes by expression patterns
 #'
 #' @description This function GO-like enrichment of anatomical terms using the Uberon ontology.
+#' From Bgee 16, the classic algorithm, without decorrelation, runs on the expression calls propagated
+#' by Bgee, as the topAnat web page does, and the decorrelation algorithms on the observed calls, that
+#' topGO propagates.
 #' 
 #' @param species name of the species for which annotation have to be be retrieved (e.g Homo_sapiens)
 #' @param dataTypes The datatypes for which calls will to be retrieved. To be chosen among:
@@ -109,6 +124,8 @@ getSampleProcessedData_galaxy <-
 #'   \item{"sc_droplet_based: target only droplet based single-cell RNA-seq data"}
 #'   \item{"affymetrix: target only Affymtrix microarray data"}
 #' }
+#' @param stageId A character indicating the developmental stage targeted by the analysis, as the
+#' \code{stage} argument of \code{loadTopAnatData}. Default is NULL, all the stages.
 #' @param foregroundGenes the list of genes for which TopAnat will find anatomical entities that
 #' have over or under-represented expression using annotations for that gene set, compared to the
 #' background genes. Can be NULL if foregroundGenesFile is provided.
@@ -136,6 +153,8 @@ getSampleProcessedData_galaxy <-
 #' For Bgee release 14 and above, options are "silver" (default) and "gold".
 #' 
 #' @param resultFile The file where GO-like enrichment of anatomical terms is stored
+#'
+#' @return No return value.
 #'
 #' @author Julien Wollbrett
 #'
@@ -196,8 +215,11 @@ topAnat_galaxy <- function(species = NULL, dataTypes = character(0), stageId = N
     stop("resultFile parameter is required")
   }
   myBgeeObject <- createBgeeObject_galaxy(species = species, dataTypes = dataTypes)
+  ## The decorrelation algorithms need the observed calls. The classic algorithm runs on the calls retrieved
+  ## by default for the release: from Bgee 16, those propagated by Bgee, as on the topAnat web page
+  callFileType <- if (algorithm == "classic") NULL else "observed"
   myTopAnatData <- loadTopAnatData(myBgeeObject = myBgeeObject, stage = stageId, 
-                                   confidence = confidence)
+                                   confidence = confidence, callFileType = callFileType)
   
   if (is.null(foregroundGenes) && is.null(foregroundGenesFile)) {
     stop("Either foregroundGenes or foregroundGenesFile must be provided")
@@ -252,7 +274,9 @@ topAnat_galaxy <- function(species = NULL, dataTypes = character(0), stageId = N
   myTopAnatObject <- NULL
   tryCatch(
     {
-      myTopAnatObject <- topAnat(topAnatData = myTopAnatData, geneList = geneList, nodeSize = nodeSize)
+      ## The background is the gene list itself, without the default background of topAnat
+      myTopAnatObject <- topAnat(topAnatData = myTopAnatData, geneList = geneList, nodeSize = nodeSize,
+                                 background = backgroundGenes)
     },
     error = function(e) {
       stop("Did not manage to run topAnat. You probably did not provide proper gene list. ",
@@ -287,12 +311,17 @@ topAnat_galaxy <- function(species = NULL, dataTypes = character(0), stageId = N
 #' is RefSeq (e.g 734881) but not gene names (e.g HBB, Apoc1, etc.).
 #' @param anatEntityIds List of anatomical entity IDs for which expression calls have to be retrieved.
 #' It has to be IDs (e.g UBERON:0000955) and not names (e.g brain)
-#' @param callsOutputFile name of the file where intergrated calls will be stored
+#' @param callsOutputFile name of the file where integrated calls will be stored
+#' @return No return value.
+#' @examples{
+#'   getIntegratedCalls_galaxy(species = "Danio_rerio", geneIds = "ENSDARG00000014722",
+#'                             callsOutputFile = tempfile(fileext = ".tsv"))
+#' }
 #' @export
 #' 
-getIntergratedCalls_galaxy <- function(species = NULL, conditionParameters = "anatEntity",
-                                       advancedColumns = FALSE, geneIds = NULL,
-                                       anatEntityIds = NULL, callsOutputFile = NULL) {
+getIntegratedCalls_galaxy <- function(species = NULL, conditionParameters = "anatEntity",
+                                      advancedColumns = FALSE, geneIds = NULL,
+                                      anatEntityIds = NULL, callsOutputFile = NULL) {
   myBgeeObject <- createBgeeObject_galaxy(species = species)
   integrated_calls <- getIntegratedCalls(myBgeeObject = myBgeeObject,
                                          conditionParameters = conditionParameters,
@@ -309,18 +338,34 @@ getIntergratedCalls_galaxy <- function(species = NULL, conditionParameters = "an
 #' single-cell RNA-seq. These files are stored in the H5AD format.
 #'
 #' @param species name of the species for which annotation have to be be retrieved (e.g Homo_sapiens)
+#' @param dataType The single-cell datatype of the experiment. To be chosen among:
+#' \itemize{
+#'   \item{"sc_full_length: full length single-cell RNA-seq data"}
+#'   \item{"sc_droplet_based: droplet based single-cell RNA-seq data"}
+#' }
 #' @param experimentId Filter allowing to specify one ArrayExpress or GEO accession, e.g., 
 #' GSE43721. Can not be null 
 #' @param cellProcessedDataFile Name of the file where processed expression values at cell
 #' level is stored
-#' 
+#'
+#' @return A logical value, TRUE if the temporary copy of the H5AD file stored in the download
+#' directory was successfully removed (result of `file.remove`). The main output of the function
+#' is the H5AD file copied to `cellProcessedDataFile`.
+#'
 #' @author Julien Wollbrett
-#' 
+#'
+#' @examples{
+#'   downloadCellProcessedData_galaxy(species = "Homo_sapiens", dataType = "sc_full_length",
+#'                                    experimentId = "SRP050499",
+#'                                    cellProcessedDataFile = tempfile(fileext = ".h5ad"))
+#' }
+#'
 #' @export
 
-downloadCellProcessedData_galaxy <- function(species = NULL, experimentId = NULL,
+downloadCellProcessedData_galaxy <- function(species = NULL, dataType = character(0),
+                                             experimentId = NULL,
                                              cellProcessedDataFile = NULL) {
-  myBgeeObject <- createBgeeObject_galaxy(species = species)
+  myBgeeObject <- createBgeeObject_galaxy(species = species, dataTypes = dataType)
   destFile <- downloadCellProcessedFile(myBgeeObject = myBgeeObject,
                                         experimentId = experimentId)
   file.copy(from = destFile, to = cellProcessedDataFile)
@@ -334,7 +379,7 @@ downloadCellProcessedData_galaxy <- function(species = NULL, experimentId = NULL
 #' provided one does not exist
 #' @noRd
 #' @noMd
-createBgeeObject_galaxy <- function(species = NULL, dataTypes = NULL) {
+createBgeeObject_galaxy <- function(species = NULL, dataTypes = character(0)) {
   # then check the species
   invisible(capture.output(bgeeSpecies <- listBgeeSpecies()))
   bgeeSpecies$formatedSpeciesName <- paste0(gsub(" ", "_", bgeeSpecies$GENUS),
