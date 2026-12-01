@@ -1,18 +1,31 @@
-#' @title Produces an object allowing to perform GO-like enrichment of anatomical terms using the topGO package
+#' @title Produces an object allowing to perform GO-like enrichment of anatomical terms
 #'
-#' @description This function produces a topAnatObject, ready to use for gene set enrichment testing using functions from the topGO package. This object uses the Uberon ontology instead of the GO ontology.
+#' @description This function produces a topAnatObject, ready to use for gene set enrichment testing. On the expression calls observed in each condition, it is an object of the topGO package, that uses the Uberon ontology instead of the GO ontology. On the expression calls propagated by Bgee, from Bgee 16, BgeeDB runs the classic Fisher test on it itself, without topGO.
 #'
 #' @details To perform the enrichment test for expression in anatomical structures for each term of Uberon ontology (browsable at \url{http://www.ontobee.org/ontology/UBERON}), the data are formatted to use the topGO package for testing. This package is interesting because it propagates the mapping of gene to terms to parent terms, and it possesses a pannel of enrichment tests and decorrelation methods. Expert users should be able to use information from the topAnatObject to test enrichment with other packages than topGO.
+#' From Bgee 16, the expression calls are either propagated by Bgee or observed in each condition (see the \code{callFileType} argument of \code{loadTopAnatData}). The propagated calls of a condition already hold the genes expressed in its substructures and cell types: \code{runTest} computes on them the classic Fisher test, without decorrelation, for all the conditions at once, without topGO, with the same counts and p-values as the classic algorithm of topGO; the other algorithms and test statistics are refused. \code{termStat}, \code{genesInTerm}, \code{sigGenes} and \code{graph} work on this object as on an object of topGO, as well as \code{makeTable} and \code{printTopAnatGraph}. topGO propagates the observed calls, for its decorrelation algorithms: the classic algorithm is refused on them. A message tells which applies.
+#'
+#' @param object A topAnatObject, produced by the function \code{topAnat}.
+#'
+#' @param algorithm The algorithm of topGO to run, see the function \code{runTest} of topGO. Only "classic" on the expression calls propagated by Bgee.
+#'
+#' @param statistic The test statistic of topGO to use, see the function \code{runTest} of topGO. Only "fisher" on the expression calls propagated by Bgee.
+#'
+#' @param whichGO The IDs of the conditions, all the tested conditions when missing.
 #'
 #' @param topAnatData a list including a gene2anatomy list, an organ.relationships list and an organ.names data.frame, produced by the function loadTopAnatData().
 #'
-#' @param geneList Vector indicating foreground and background genes. Names of the vector indicate the background genes. Values are 1 (gene in foreground) or 0 (gene not in foreground).
+#' @param geneList Vector indicating foreground and background genes. Names of the vector indicate the background genes. Values are 1 (gene in foreground) or 0 (gene not in foreground). Either geneList or foregroundGenes must be provided.
 #'
 #' @param nodeSize Minimum number of genes mapped to a node for it to be tested. Default is 10.
 #'
-#' @param ... Additional parameters as passed to build topGOdata object in topGO package.
+#' @param ... Additional parameters as passed to build topGOdata object in topGO package, for the observed calls.
 #'
-#' @return topAnatObject, a topAnatData class object, ready for gene set enrichment testing with topGO.
+#' @param background The background of the analysis. With geneList, the gene list is restricted to its genes, the foreground genes outside of it being left out; with foregroundGenes, its genes with expression data are compared to the genes of interest. From Bgee 16, "protein_coding" for the protein coding genes, "polyA" for the genes of the biotypes captured by polyA RNA-Seq, or "observed" for the genes with at least one observation of expression, downloaded from Bgee; or a vector of gene IDs, for a custom background. Default is NULL: "protein_coding" from Bgee 16; for the previous releases and for data built without a Bgee object, no restriction of geneList, and all the genes with expression data for foregroundGenes.
+#'
+#' @param foregroundGenes The IDs of the genes of interest, to provide instead of geneList: the gene list is then built from the background, its genes of interest in the foreground. Either geneList or foregroundGenes must be provided.
+#'
+#' @return topAnatObject: on the expression calls propagated by Bgee, a topAnatPropagatedData class object, ready for the classic Fisher test of \code{runTest}; on the observed calls, a topAnatData class object, ready for gene set enrichment testing with topGO.
 #'
 #' @author Julien Roux
 #'
@@ -60,7 +73,7 @@
 #' @import topGO graph
 #' @export
 
-topAnat <- function(topAnatData, geneList, nodeSize = 10, ... ){
+topAnat <- function(topAnatData, geneList = NULL, nodeSize = 10, ..., background = NULL, foregroundGenes = NULL){
 
   ## Test if topAnatData not empty
   cat("\nChecking topAnatData object.............\n")
@@ -73,18 +86,25 @@ topAnat <- function(topAnatData, geneList, nodeSize = 10, ... ){
   if( length(topAnatData$organ.names[,1]) == 0 ) {
     stop("ERROR: the organ.names data frame of your topAnatData object is empty.")
   }
+  ## The kind of expression calls: those of the Bgee releases prior to 16 are observed. The data without
+  ## a Bgee object come from the files of the topAnat web page, from Bgee 16 or later.
+  callFileType <- if ( is.null(topAnatData$call.file.type) ) "observed" else topAnatData$call.file.type
+  propagatedCallsAvailable <- is.null(topAnatData$bgee.object$release) ||
+    compareVersion(gsub("_", ".", topAnatData$bgee.object$release), "16.0") >= 0
+  if ( callFileType == "propagated" ){
+    message("NOTE: the expression calls are propagated by Bgee: BgeeDB runs the classic Fisher test on them, ",
+            "without decorrelation, itself, without topGO that would propagate them again.")
+  } else if ( propagatedCallsAvailable ){
+    message("NOTE: the expression calls are observed in each condition, topGO propagates them to the parent ",
+            "conditions: only its decorrelation algorithms can be run on them, the classic algorithm is run ",
+            "on the propagated calls.")
+  } else {
+    message("NOTE: the expression calls are observed in each condition, topGO propagates them to the parent conditions.")
+  }
 
   ## Test if gene list is fine
   cat("\nChecking gene list......................\n")
-  if (!is.factor(geneList)){
-    geneList <- as.factor(geneList)
-  }
-  if (length(geneList) == 0){
-    stop("ERROR: the gene list provided is empty.")
-  }
-  if (length(levels(geneList)) != 2){
-    stop("ERROR: the gene list provided is not in the right format (should be a named vector including only 0 and 1 values).")
-  }
+  geneList <- .buildTopAnatGeneList(topAnatData, geneList, foregroundGenes, background, propagatedCallsAvailable)
   if (length(geneList) < 100) {
     cat("\nWARNING: Given the low number of genes provided, it is very unlikely that the test will have enough power.\n")
   }
@@ -101,18 +121,34 @@ topAnat <- function(topAnatData, geneList, nodeSize = 10, ... ){
   }
   nodeSize <- as.integer(nodeSize)
 
-  ## Building the modified topAnatData object. This also reports to the user how many genes are in the background / foreground
-  topAnatObject <- new("topAnatData",
-                         description = "topAnatData class object, ready for anatomical ontology enrichment test",
+  if ( callFileType == "propagated" ){
+    ## This also reports to the user how many genes are in the background / foreground
+    topAnatObject <- .topAnatPropagatedData(
+                         description = "topAnatPropagatedData class object, ready for the classic Fisher test on the expression calls propagated by Bgee",
                          ontology = "UBERON ontology describing animal anatomical structures",
-                         allGenes = geneList,
+                         geneList = geneList,
                          nodeSize = nodeSize,
                          parentMapping = topAnatData$organ.relationships,
                          gene2Nodes = topAnatData$gene2anatomy
                          )
+    ## The analysis is identified by the gene list, the node size and the numbers of genes of the conditions,
+    ## quick to hash, rather than by the expression calls of all the genes
+    myAnalysisInfo <- list(geneList, nodeSize, topAnatObject@counts)
+  } else {
+    ## Building the modified topAnatData object. This also reports to the user how many genes are in the background / foreground
+    topAnatObject <- new("topAnatData",
+                           description = "topAnatData class object, ready for anatomical ontology enrichment test",
+                           ontology = "UBERON ontology describing animal anatomical structures",
+                           allGenes = geneList,
+                           nodeSize = nodeSize,
+                           parentMapping = topAnatData$organ.relationships,
+                           gene2Nodes = topAnatData$gene2anatomy
+                           )
+    topAnatObject@propagatedCallsAvailable <- propagatedCallsAvailable
 
-  ## Create a hash from the topAnatObject and the topAnatData objects
-  myAnalysisInfo <- c(topAnatObject, topAnatData)
+    ## Create a hash from the topAnatObject and the topAnatData objects
+    myAnalysisInfo <- c(topAnatObject, topAnatData)
+  }
   ## Use library digest to create a SHA512 hash, that will be used as analysis Id
   analysisId <- digest(myAnalysisInfo, algo = "sha512")
   ## cat(paste0("\nAnalysis Id hash built: ", analysisId, "\n"))
@@ -124,7 +160,7 @@ topAnat <- function(topAnatData, geneList, nodeSize = 10, ... ){
   ## !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 
   ## Send a query to our webservice for statistics purposes of topAnat use (even when cached files are used)
-  if (topAnatData$bgee.object$sendStats == TRUE){
+  if (isTRUE(topAnatData$bgee.object$sendStats)){
     myUrl <- paste0(topAnatData$bgee.object$topAnatUrl, "?page=stats&action=launch_top_anat_analysis&api_key=", topAnatData$bgee.object$apiKey, "&analysis_id=", analysisId, "&source=BgeeDB_R_package&source_version=", as.character(packageVersion("BgeeDB")))
     ## Send query, but no need to wait for the answer
     try(getURL(myUrl, followLocation = TRUE, .opts = list(timeout = 1)), silent=TRUE)
@@ -133,209 +169,153 @@ topAnat <- function(topAnatData, geneList, nodeSize = 10, ... ){
   return(topAnatObject)
 }
 
-#################################################################
-## Sets of functions written with help of Adrian Alexa (author of the topGO package, personnal communication) to make topGO work with another ontology than the Gene Ontology
-
-.annFUN.gene2Nodes <- function(feasibleGenes = NULL, gene2Nodes) {
-  ## Restrict the mappings to the feasibleGenes set
-  if(!is.null(feasibleGenes))
-    gene2Nodes <- gene2Nodes[intersect(names(gene2Nodes), feasibleGenes)]
-
-  ## Throw-up the genes which have no annotation
-  if(any(is.na(gene2Nodes)))
-    gene2Nodes <- gene2Nodes[!is.na(gene2Nodes)]
-
-  gene2Nodes <- gene2Nodes[sapply(gene2Nodes, length) > 0]
-
-  ## Get all the Terms and keep a one-to-one mapping with the genes
-  allNodes <- unlist(gene2Nodes, use.names = FALSE)
-  geneID <- rep(names(gene2Nodes), sapply(gene2Nodes, length))
-
-  return(split(geneID, allNodes))
-}
-#################################################################
-
-.buildGraph.topology <- function(knownNodes, parentMapping) {
-  ## first build the lookUp table for the terms
-  nodeLookUp <- new.env(hash = TRUE, parent = emptyenv())
-
-  ## warping functions for a easier acces to the lookUp table
-  isNodeInDAG <- function(node) {
-    return(exists(node, envir = nodeLookUp, mode = 'logical', inherits = FALSE))
+#' Build the gene list of a topAnat analysis
+#'
+#' Builds the gene list of topGO: a factor with the levels "0" and "1", named by the IDs of the genes of the universe
+#' of the analysis, 1 marking the foreground genes. It is built in one of two ways:
+#' \itemize{
+#'   \item from the gene list given by the user (\code{geneList}): its names are the universe, restricted to the genes
+#'   of the background when there is one, the foreground genes outside of it being left out;
+#'   \item from the genes of interest given by the user (\code{foregroundGenes}): the universe is then the genes of the
+#'   background with expression data in \code{topAnatData}, or all the genes with expression data when there is no
+#'   background, the genes of interest in the foreground.
+#' }
+#' The background is resolved by \code{.topAnatBackgroundGenes}. A message tells the background, and how many genes
+#' and genes of interest are kept.
+#'
+#' @param topAnatData The list produced by \code{loadTopAnatData}, or built from local files by
+#' \code{loadTopAnatDataFromFiles}.
+#' @param geneList NULL, or the gene list given by the user: a vector of 0 and 1 named by the IDs of the genes.
+#' @param foregroundGenes NULL, or the IDs of the genes of interest given by the user. Exactly one of \code{geneList}
+#' and \code{foregroundGenes} must be given.
+#' @param background The \code{background} argument of \code{topAnat}: NULL, a type of background, or gene IDs.
+#' @param propagatedCallsAvailable Whether the release of \code{topAnatData} is Bgee 16 or later.
+#' @return The gene list: a factor with the levels "0" and "1", named by gene IDs.
+#' @noRd
+.buildTopAnatGeneList <- function(topAnatData, geneList, foregroundGenes, background, propagatedCallsAvailable) {
+  if ( is.null(geneList) == is.null(foregroundGenes) ){
+    stop("ERROR: please provide either a gene list (geneList) or the genes of interest (foregroundGenes), not both.")
   }
-  setNodeInDAG <- function(node) {
-    assign(node, TRUE, envir = nodeLookUp)
-  }
+  backgroundGenes <- .topAnatBackgroundGenes(topAnatData, background, propagatedCallsAvailable)
 
-  ## get the root of the ontology
-  GENE.ONTO.ROOT <- setdiff(unique(unlist(parentMapping, use.names = FALSE)),
-      names(parentMapping))
-  if (length(GENE.ONTO.ROOT) > 1){
-    cat('\n Multiple roots were found... Possibly some nodes are not listed in the organ.names data frame\n')
-  }
-
-  ## we read all the database once and the access the list
-  adjLookUP <- as.list(parentMapping)
-
-  ## we use an environment of environments to store edges: (this way is faster)
-  ## in the end we will coerce it to a list of list and build a graphNEL obj.
-  edgeEnv <- new.env(hash = TRUE, parent = emptyenv())
-
-  ## add the arc (u --> v) to edgeEnv of type :
-  envAddEdge <- function(u, v) {
-    assign(v, 0, envir = get(u, envir = edgeEnv))
-  }
-
-  ## recursivly build the induced graph starting from one node
-  buildInducedGraph <- function(node) {
-    ## if we have visited the node, there is nothing to do
-    if(isNodeInDAG(node))
-      return(1)
-
-    ## we put the node in the graph and we get his parents
-    setNodeInDAG(node)    # we visit the node
-    assign(node, new.env(hash = TRUE, parent = emptyenv()), envir = edgeEnv) # adj list
-
-    if(node == GENE.ONTO.ROOT)
-      return(2)
-
-    adjNodes <- adjLookUP[[node]]
-
-    ## debuging point! should not happen!
-    if(length(adjNodes) == 0)
-      cat('\n There are no adj nodes for node: ', node, '\n')
-
-    for(i in 1:length(adjNodes)) {
-      x <- as.character(adjNodes[i])
-      envAddEdge(node, x)
-      buildInducedGraph(x)
+  ## From the genes of interest: the universe is the background, restricted to the genes with expression data
+  if ( !is.null(foregroundGenes) ){
+    foregroundGenes <- unique(as.character(foregroundGenes))
+    if ( length(foregroundGenes) == 0 ){
+      stop("ERROR: the list of genes of interest provided is empty.")
     }
-
-    return(0)
+    universe <- names(topAnatData$gene2anatomy)
+    if ( !is.null(backgroundGenes) ){
+      universe <- intersect(universe, backgroundGenes$genes)
+    }
+    inUniverse <- foregroundGenes %in% universe
+    message("NOTE: the background is ", if ( is.null(backgroundGenes) ) "all the genes" else backgroundGenes$name,
+            " with expression data: ", length(universe), " genes, with ", sum(inUniverse), " of the ",
+            length(foregroundGenes), " genes of interest.")
+    if ( !any(inUniverse) ){
+      stop("ERROR: none of the genes of interest is in the background with expression data.")
+    }
+    geneList <- factor(as.integer(universe %in% foregroundGenes), levels = c(0, 1))
+    names(geneList) <- universe
+    return(geneList)
   }
 
-  ## we start from the most specific nodes
-  lapply(knownNodes, buildInducedGraph)
-
-  ## now we must transform our env into a Graph structure
-  ## for now we use lapply, later we can do it with eapply
-  .graphNodes <- ls(edgeEnv)
-  .edgeList <- eapply(edgeEnv,
-                      function(adjEnv) {
-                        aux <- as.list(adjEnv)
-                        return(list(edges = match(names(aux), .graphNodes),
-                                    weights = as.numeric(aux)))
-                      })
-
-  ## now we can build the graphNEL object
-  return(new('graphNEL',
-             nodes = .graphNodes,
-             edgeL = .edgeList,
-             edgemode = 'directed'))
+  ## From the gene list of the user: its names are the universe, restricted to the background
+  if ( !is.factor(geneList) ){
+    geneList <- as.factor(geneList)
+  }
+  if ( length(geneList) == 0 ){
+    stop("ERROR: the gene list provided is empty.")
+  }
+  if ( length(levels(geneList)) != 2 || is.null(names(geneList)) ){
+    stop("ERROR: the gene list provided is not in the right format (should be a named vector including only 0 and 1 values).")
+  }
+  if ( !is.null(backgroundGenes) ){
+    inBackground <- names(geneList) %in% backgroundGenes$genes
+    foreground <- as.logical(as.integer(levels(geneList)))[geneList]
+    message("NOTE: the background is ", backgroundGenes$name, ": ", sum(inBackground), " of the ", length(geneList),
+            " genes of the gene list are kept, ", sum(foreground & !inBackground), " of its ", sum(foreground),
+            " foreground genes are left out.")
+    if ( !any(foreground & inBackground) ){
+      stop("ERROR: none of the foreground genes is in the background.")
+    }
+    geneList <- geneList[inBackground]
+  }
+  geneList
 }
-######################## topAnatData class ########################
-## This class is an extension of the topGOdata class from
-## the topGO package. The additional fields are:
-## - parentMapping: a list describing parent-child
-##   relationships in the ontology to be used in place of
-##   the Gene Ontology
-## - gene2Nodes: a list providing the mapping of genes to
-##   term from the new ontology
 
-## Declare topAnatData as an extension of topGOdata class
-setClass("topAnatData",
-         representation = representation(
-           ## Added slot to give us the structure of the ontology
-           parentMapping = "character",
-           ## Added slot to give us the mapping of genes to terms of the ontology
-           gene2Nodes = "character"),
-         contains = "topGOdata"
-)
+#' Resolve the background of a topAnat analysis
+#'
+#' Resolves the \code{background} argument of \code{topAnat} into the IDs of the genes of the background:
+#' \itemize{
+#'   \item NULL: the "protein_coding" background from Bgee 16 with a Bgee object; otherwise no background, for the
+#'   previous releases and for data built from local files without a Bgee object;
+#'   \item "protein_coding", "polyA" or "observed": downloaded from Bgee by \code{.loadTopAnatBackground}, which needs
+#'   a Bgee object and Bgee 16 or later;
+#'   \item any other vector: the IDs of the genes of a custom background.
+#' }
+#'
+#' @param topAnatData The list produced by \code{loadTopAnatData}, or built from local files by
+#' \code{loadTopAnatDataFromFiles}.
+#' @param background The \code{background} argument of \code{topAnat}.
+#' @param propagatedCallsAvailable Whether the release of \code{topAnatData} is Bgee 16 or later.
+#' @return NULL when there is no background; otherwise a list with \code{genes}, the IDs of the genes of the
+#' background, and \code{name}, its description for the messages.
+#' @noRd
+.topAnatBackgroundGenes <- function(topAnatData, background, propagatedCallsAvailable) {
+  if ( is.null(background) && !is.null(topAnatData$bgee.object$release) && propagatedCallsAvailable ){
+    background <- "protein_coding"
+  }
+  if ( is.null(background) ){
+    return(NULL)
+  }
+  if ( length(background) == 1 && background %in% c("protein_coding", "polyA", "observed") ){
+    if ( is.null(topAnatData$bgee.object$release) ){
+      stop("ERROR: the background \"", background, "\" is downloaded from Bgee, which needs a Bgee object: ",
+           "please provide the IDs of the genes of the background.")
+    }
+    if ( !propagatedCallsAvailable ){
+      stop("ERROR: the background \"", background, "\" is available from Bgee 16: ",
+           "please provide the IDs of the genes of the background.")
+    }
+    return(list(genes = .loadTopAnatBackground(topAnatData$bgee.object, background),
+                name = paste0("the \"", background, "\" genes of Bgee")))
+  }
+  list(genes = unique(as.character(background)), name = "the genes provided")
+}
 
-setMethod("initialize", "topAnatData",
-          function(.Object,
-                   ## which Ontology to be used
-                   ontology = "Uberon",
-                   ## a named numeric or factor, the names are the genes ID
-                   allGenes,
-                   ## function to select the signif. genes
-                   geneSelectionFun = NULL,
-                   ## description of the class
-                   description = character(0),
-                   ## minimum node size
-                   nodeSize = 1,
-                   ## the child-parent relationship
-                   parentMapping,
-                   ## annotation data
-                   gene2Nodes,
-                   ## additional parameters
-                   ...) {
-
-            .Object@description <- description
-            .Object@ontology <- ontology
-
-            ## some checking
-            if(is.null(names(allGenes)))
-              stop("allGenes must be a named vector")
-
-            if(!is.factor(allGenes) && !is.numeric(allGenes))
-              stop("allGenes should be a factor or a numeric vector")
-
-            .Object@allGenes <- names(allGenes)
-
-            if(is.factor(allGenes)) {
-              if(length(levels(allGenes)) != 2)
-                stop("allGenes must be a factor with 2 levels")
-              .Object@allScores <- factor(as.character(allGenes))
-              .Object@geneSelectionFun <- function(x) {
-                return(as.logical(as.integer(levels(x)))[x])
-              }
-            }
-            else {
-              .Object@allScores <- as.numeric(allGenes)
-
-              ## function to select which genes are significant
-              if(is.null(geneSelectionFun))
-                warning("No function to select the significant genes provided!")
-              .Object@geneSelectionFun <- geneSelectionFun
-            }
-
-            ## size of the nodes which will be pruned
-            .Object@nodeSize = as.integer(max(nodeSize, 1))
-
-            ## this function is returning a list of terms from the specified ontology
-            ## with each entry being a vector of genes
-            cat("\nBuilding most specific Ontology terms... ")
-            mostSpecificTerms <- .annFUN.gene2Nodes(feasibleGenes = .Object@allGenes, gene2Nodes = gene2Nodes)
-            cat(" ( ", length(mostSpecificTerms), " Ontology terms found. )\n")
-
-            ## the graph is build starting from the most specific terms
-            cat("\nBuilding DAG topology................... ")
-            g <- .buildGraph.topology(names(mostSpecificTerms), parentMapping)
-            cat(" ( ",  graph::numNodes(g), " Ontology terms and ", graph::numEdges(g), " relations. )\n")
-
-            ## probably is good to store the leves but for the moment we don't
-            .nodeLevel <- buildLevels(g, leafs2root = TRUE)
-
-            ## annotate the nodes in the graph with genes
-            cat("\nAnnotating nodes (Can be long).......... ")
-            g <- topGO:::mapGenes2GOgraph(g, mostSpecificTerms, nodeLevel = .nodeLevel) ## leafs2root
-
-            ## select the feasible genes
-            gRoot <- getGraphRoot(g)
-            feasibleGenes <- ls(graph::nodeData(g, n = gRoot, attr = "genes")[[gRoot]])
-            cat(" ( ", length(feasibleGenes), " genes annotated to the Ontology terms. )\n")
-
-            .Object@feasible <- .Object@allGenes %in% feasibleGenes
-
-
-            ## prune the GO graph
-            if(.Object@nodeSize > 1) {
-              cc <- .countsInNode(g, graph::nodes(g))
-              .Object@graph <- graph::subGraph(names(cc)[cc >= .Object@nodeSize], g)
-            } else {
-              .Object@graph <-  g
-            }
-
-            .Object
-          })
+## The genes of a background of topAnat, from Bgee 16: downloaded from the Bgee API, and kept in the download
+## directory as the other files of topAnat
+.loadTopAnatBackground <- function(myBgeeObject, background) {
+  backgroundFileName <- paste0("topAnat_Background_", myBgeeObject$speciesId, "_", toupper(background), ".tsv")
+  backgroundFile <- file.path(myBgeeObject$pathToData, backgroundFileName)
+  if (file.exists(backgroundFile)) {
+    cat(paste0("\nNOTE: a background file was found in the download directory ", myBgeeObject$pathToData,
+               ". Data will not be redownloaded.\n"))
+  } else {
+    myUrl <- paste0(myBgeeObject$topAnatUrl, "?page=r_package&action=get_background_genes&display_type=tsv&species_list=",
+                    myBgeeObject$speciesId, "&background_type=", background, "&api_key=", myBgeeObject$apiKey,
+                    "&source=BgeeDB_R_package&source_version=", as.character(packageVersion("BgeeDB")))
+    cat(paste0("\nRetrieving the genes of the background from Bgee (", myUrl, ")\n"))
+    ## A query refused by the server makes download.file warn and fail without saying why: the answer of the server
+    ## is then retrieved below
+    success <- tryCatch(suppressWarnings(bgee_download_file(url = myUrl, destfile = paste0(backgroundFile, ".tmp"))),
+                        error = function(e) 1)
+    if (success != 0) {
+      unlink(paste0(backgroundFile, ".tmp"))
+      serverAnswer <- try(getURL(myUrl), silent = TRUE)
+      if (inherits(serverAnswer, "try-error")) {
+        stop("ERROR: the query to the server was not successful. Is your internet connection working?\n")
+      }
+      stop(paste0("ERROR: the query to the server was not successful. The server returned the following answer:\n",
+                  trimws(serverAnswer)))
+    }
+    ## The 5 blank lines ending a response tell a complete transfer
+    if (!.isCompleteResponse(paste0(backgroundFile, ".tmp"))) {
+      file.remove(paste0(backgroundFile, ".tmp"))
+      stop(paste0("File ", backgroundFileName, " is truncated, there may be a temporary problem with the Bgee webservice."))
+    }
+    file.rename(paste0(backgroundFile, ".tmp"), backgroundFile)
+  }
+  read.table(backgroundFile, header = TRUE, sep = "\t", quote = "", comment.char = "", colClasses = "character")$GENE_ID
+}

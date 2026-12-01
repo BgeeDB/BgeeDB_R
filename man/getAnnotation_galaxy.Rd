@@ -26,6 +26,16 @@ getAnnotation_galaxy(
 
 \item{sampleAnnotationPath}{path to the file containing sample annotation}
 }
+\value{
+No return value.
+}
 \description{
 Adapter of the \code{getAnnotation} function allowing to run it on Galaxy.
+}
+\examples{
+{
+  getAnnotation_galaxy(species = "Mus_musculus", dataType = "rna_seq",
+                       experimentAnnotationPath = tempfile(fileext = ".tsv"),
+                       sampleAnnotationPath = tempfile(fileext = ".tsv"))
+}
 }

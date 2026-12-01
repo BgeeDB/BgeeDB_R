@@ -8,13 +8,15 @@
 #' @param allDataTypes A boolean defining rather data of all datatypes from the selected species
 #'  should be deleted. If TRUE, the local sqlite database file is deleted. If FALSE, data
 #'  corresponding to the datatype of the `myBgeeObject` object will be deleted from the local
-#'  sqlite database. 
-#' 
+#'  sqlite database.
+#'
+#' @return No return value.
+#'
 #' @author Julien Wollbrett
 #'
 #' @examples{
 #'   bgee <- Bgee$new(species = "Mus_musculus", dataType = "rna_seq")
-#'   data <- getData(bgee, experimentId = "SRP007359")
+#'   data <- getSampleProcessedData(bgee, experimentId = "SRP007359")
 #'   deleteLocalData(bgee, allDataTypes = TRUE)
 #' }
 #'
@@ -44,7 +46,11 @@ deleteLocalData <- function(myBgeeObject, allDataTypes = FALSE) {
 #' than Bioconductor 3.11, for the species selected in the reference class Bgee object.
 #'
 #' @param myBgeeObject A Reference Class Bgee object, notably specifying the targeted species
-#' 
+#'
+#' @return A logical vector with one value per .rds file found in the download directory,
+#' TRUE if the file was successfully deleted (result of `file.remove`). It is empty if no .rds
+#' file was found.
+#'
 #' @author Julien Wollbrett
 #'
 #' @examples{

@@ -6,6 +6,7 @@
 \usage{
 downloadCellProcessedData_galaxy(
   species = NULL,
+  dataType = character(0),
   experimentId = NULL,
   cellProcessedDataFile = NULL
 )
@@ -13,16 +14,35 @@ downloadCellProcessedData_galaxy(
 \arguments{
 \item{species}{name of the species for which annotation have to be be retrieved (e.g Homo_sapiens)}
 
+\item{dataType}{The single-cell datatype of the experiment. To be chosen among:
+\itemize{
+\item{"sc_full_length: full length single-cell RNA-seq data"}
+\item{"sc_droplet_based: droplet based single-cell RNA-seq data"}
+}}
+
 \item{experimentId}{Filter allowing to specify one ArrayExpress or GEO accession, e.g.,
 GSE43721. Can not be null}
 
 \item{cellProcessedDataFile}{Name of the file where processed expression values at cell
 level is stored}
 }
+\value{
+A logical value, TRUE if the temporary copy of the H5AD file stored in the download
+directory was successfully removed (result of \code{file.remove}). The main output of the function
+is the H5AD file copied to \code{cellProcessedDataFile}.
+}
 \description{
 This function download the processed gene count sparse matrix of single cell experiments
 in Bgee. These data are available for all droplet based single-cell RNA-seq and full length
 single-cell RNA-seq. These files are stored in the H5AD format.
+}
+\examples{
+{
+  downloadCellProcessedData_galaxy(species = "Homo_sapiens", dataType = "sc_full_length",
+                                   experimentId = "SRP050499",
+                                   cellProcessedDataFile = tempfile(fileext = ".h5ad"))
+}
+
 }
 \author{
 Julien Wollbrett

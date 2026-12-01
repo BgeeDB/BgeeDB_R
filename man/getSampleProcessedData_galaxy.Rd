@@ -67,6 +67,9 @@ This functionality is available for Bgee 15.0 release and after}
 
 \item{sampleProcessedOutputFile}{path to the file containing sample processed data.}
 }
+\value{
+No return value.
+}
 \description{
 This function loads the quantitative expression data and presence calls
 for samples available from Bgee. These data are available for all droplet based single-cell
@@ -77,4 +80,11 @@ cell-type IDs, sex and/or strain. Celltype, anatomical entity and stage IDs are 
 ontologies, allowing to retrieve data annotated with the selected term or with the term and all its descendants.
 This option allows for instance to retrieve all processed expression values coming from the brain or
 any subpart of the brain.
+}
+\examples{
+{
+  getSampleProcessedData_galaxy(species = "Mus_musculus", dataType = "rna_seq",
+                                experimentId = "GSE43721",
+                                sampleProcessedOutputFile = tempfile(fileext = ".tsv"))
+}
 }
